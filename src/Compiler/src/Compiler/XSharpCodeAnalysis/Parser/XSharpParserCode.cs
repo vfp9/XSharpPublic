@@ -397,6 +397,9 @@ namespace LanguageService.CodeAnalysis.XSharp.SyntaxParser
             IsProperty = 1 << 23,
             HasThisForm = 1 << 24,
             HasThisInCodeBlock = 1 << 25,
+            UsesArgs = 1 << 26,
+            ParameterAccess = 1 << 27
+
         }
         #endregion
 
@@ -558,6 +561,13 @@ namespace LanguageService.CodeAnalysis.XSharp.SyntaxParser
                 get { return flags.HasFlag(MemberFlags.ParameterAssign); }
                 set { setFlags(MemberFlags.ParameterAssign, value); }
             }
+            public bool ParameterAccess
+            {
+                get { return flags.HasFlag(MemberFlags.ParameterAccess); }
+                set { setFlags(MemberFlags.ParameterAccess, value); }
+            }
+
+            public bool ParameterUsed => ParameterAssign || ParameterAccess;
             public bool HasExplicitOverride
             {
                 get { return flags.HasFlag(MemberFlags.HasExplicitOverride); }
@@ -579,11 +589,23 @@ namespace LanguageService.CodeAnalysis.XSharp.SyntaxParser
                 get { return flags.HasFlag(MemberFlags.HasThisInCodeBlock); }
                 set { setFlags(MemberFlags.HasThisInCodeBlock, value); }
             }
+            public bool UsesArgs
+            {
+                get { return flags.HasFlag(MemberFlags.UsesArgs); }
+                set { setFlags(MemberFlags.UsesArgs, value); }
+            }
 
             #endregion
             internal MemVarFieldInfoList Fields = null;
+            string ClearName(string name)
+            {
+                if (name.StartsWith("@@"))
+                    name = name.Substring(2);
+                return name;
+            }
             internal MemVarFieldInfo AddField(string name, string Alias, XSharpParserRuleContext context)
             {
+                name = ClearName(name);
                 if (Fields == null)
                 {
                     Fields = new MemVarFieldInfoList();
@@ -602,6 +624,7 @@ namespace LanguageService.CodeAnalysis.XSharp.SyntaxParser
             }
             internal MemVarFieldInfo GetField(string name)
             {
+                name = ClearName(name);
                 if (Fields != null && Fields.TryGetValue(name, out var field))
                 {
                     return field;

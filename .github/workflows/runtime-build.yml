@@ -1,0 +1,94 @@
+name: RuntimeBuild
+
+on:
+  workflow_run:
+    workflows: [ContinuousBuild]
+    types: [completed]
+    branches: [main, release]
+  workflow_dispatch:
+    inputs:
+      compiler_run_id:
+        description: 'Run id of a ContinuousBuild run to take the compiler from'
+        required: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  BuildRuntime:
+    name: BuildXSharpRuntime
+    # Only run after a successful nightly (scheduled) compiler build, or manually
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'schedule')
+    runs-on: windows-2022
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Download compiler build
+        uses: actions/download-artifact@v8
+        with:
+          name: CompilerBin
+          path: ${{ github.workspace }}/CompilerBin
+          run-id: ${{ github.event.workflow_run.id || inputs.compiler_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Download MsBuild Files
+        uses: actions/download-artifact@v8
+        with:
+          name: XSharpMsBuild
+          path: ${{ github.workspace }}/XSharpMsBuild
+          run-id: ${{ github.event.workflow_run.id || inputs.compiler_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build Runtime and create NuGet packages
+        shell: cmd
+        run: |
+          set XSHARPDEV=${{ github.workspace }}\CompilerBin
+          set XSharpMsBuildDir=${{ github.workspace }}\XSharpMsBuild
+          set PATH=${{ github.workspace }}\CompilerBin;%PATH%
+          set INCLUDE=${{ github.workspace }}\src\Common
+          xcopy /i /y %XSHARPDEV%\*.exe    src\Runtime\Nuget
+          xcopy /i /y %XSHARPDEV%\*.dll    src\Runtime\Nuget
+          xcopy /i /y %XSHARPDEV%\*.config src\Runtime\Nuget
+          xcopy /i /y %XSHARPDEV%\*.rsp    src\Runtime\Nuget
+          xcopy /i /y %XSharpMsBuildDir%\XSharp.BeforeCommon.Props %localappdata%\Microsoft\MSBuild\Current\Imports\Microsoft.Common.Props\ImportBefore\
+          set VSVERSION=2022
+          set VSEDITION=Enterprise
+          cd src
+          call BuildRt.cmd Release
+
+      - name: Upload DLLs 
+        uses: actions/upload-artifact@v7
+        with:
+          name: RuntimeBinaries
+          path: |
+            ./Artifacts/Release/net47/*.*
+            ./Artifacts/Release/net8.0/*.*
+            ./Artifacts/Release/net8.0-windows/*.*
+          retention-days: 30
+          if-no-files-found: warn
+          compression-level: 9
+
+      - name: Upload Nuget Packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: NugetPackages
+          path: ./Artifacts/Packages/Release/*.*
+          retention-days: 30
+          if-no-files-found: warn
+          compression-level: 9
+
+      - name: Upload Runtime BuildLogs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: RuntimeBuildLogs
+          path: ./src/buildRt*.log
